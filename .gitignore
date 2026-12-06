@@ -23,3 +23,9 @@ legacy/*.zip
 
 # macOS
 .DS_Store
+
+# iPhone (Swift): compilados y proyecto generado por XcodeGen
+src/InternetHealth.iOS/.build/
+src/InternetHealth.iOS/.swiftpm/
+src/InternetHealth.iOS/MonitorConexion.xcodeproj/
+src/InternetHealth.iOS/Support/

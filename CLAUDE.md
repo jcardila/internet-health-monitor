@@ -67,10 +67,14 @@ build/build.ps1            Pruebas + publish autocontenido + instalador Velopack
 build/build-mac.sh         Mac: pruebas + publish + .app firmado ad hoc (+ .pkg de Velopack con --pack)
 build/mac/                 Info.plist (LSUIElement, textos de permiso de ubicación) y AppIcon.icns
 build/compilar-local.cmd   Doble clic: instala el SDK si falta, prueba, compila y abre --demo
+src/InternetHealth.iOS     iPhone (Swift/SwiftUI, iOS 17+), uso personal de Juan, instalación con AltStore.
+                           Paquete Swift (HealthCore = Core traducido, HealthProbe = mediciones, HealthUI,
+                           Widget/) + project.yml de XcodeGen. Ver docs/IPHONE.md.
+build/build-ios.sh         iPhone: test | probe (revisión real en el Mac) | project | ipa (sin firmar)
 .github/workflows/build.yml  CI: pruebas y compilación en Windows y Mac en cada push; con una etiqueta v*
                            arma los instaladores y los sube al mismo borrador de GitHub Releases
                            (el job de Mac corre después y usa `vpk upload github --merge`)
-docs/                      DESPLIEGUE.md (sin Intune), MAC.md y DATOS-Y-POWERBI.md (esquema CSV)
+docs/                      DESPLIEGUE.md (sin Intune), MAC.md, IPHONE.md y DATOS-Y-POWERBI.md (esquema CSV)
 legacy/                    v1 en PowerShell, solo como referencia. No se mantiene.
 ```
 
@@ -237,6 +241,36 @@ verificar cambios en Presentation). En la nube (Linux sin NuGet) solo compilan C
 - No pruebes el medidor de tráfico con descargas >100 MB de speed.cloudflare.com: las rechaza.
 - `--demo` con el .app: `open -n ".../Monitor de Conexion.app" --args --demo`.
 
+**iPhone (Swift)**
+- Las reglas del diagnóstico están duplicadas: `Core` (C#) y `src/InternetHealth.iOS/Sources/HealthCore`
+  (Swift). Un cambio en `Thresholds`, `DiagnosisEngine` o `Messages` va en los dos, con prueba.
+- iOS no permite: monitoreo continuo en segundo plano, datos por las dos eSIM a la vez, señal
+  (rayitas) ni nombre del operador. Detalle en docs/IPHONE.md.
+- El Wi-Fi y los datos móviles se miden a la vez con `IP_BOUND_IF` (25) en el socket ICMP. Antes, una
+  conexión TCP con `requiredInterfaceType = .cellular` despierta los datos móviles.
+- Sin Xcode (solo Command Line Tools) `swift test` no encuentra `Testing`: `build-ios.sh test` pasa
+  las rutas (`-F …/Frameworks`, plugin de testing, rpath a `…/Library/Developer/usr/lib`). La macro
+  `#Preview` tampoco existe sin Xcode: usar `PreviewProvider`.
+- OneDrive toca los archivos recién editados: `swift build` puede fallar con "was modified during
+  the build". Basta con repetir. Lo compilado va a `$TMPDIR/ihm-ios` (`--scratch-path`).
+- El `.xcodeproj` se genera FUERA de OneDrive (`$TMPDIR/ihm-ios/proj`, rutas absolutas con
+  `${IHM_PKG}` en project.yml): regenerarlo dentro creaba "MonitorConexion 2.xcodeproj" (conflicto de
+  OneDrive) y xcodebuild fallaba.
+- WidgetKit ignora `reloadTimelines` pedido DENTRO de la acción del botón (AppIntent): no se puede
+  mostrar "Revisando…" a mitad de la revisión. Se usa `invalidatableContent()`.
+- Sin App Group (Xcode con Personal Team, o el simulador), la app y el widget guardan cada uno su
+  propia revisión (`ReportStore` cae a `UserDefaults.standard`; el registro muestra "client is not entitled").
+- En iPhone, mirar las interfaces NO sirve para detectar VPN: VoLTE y las llamadas por Wi-Fi crean
+  túneles ipsec/utun con dirección (decía «Tienes una VPN activa» sin VPN). Se usa `__SCOPED__` de
+  `CFNetworkCopySystemProxySettings`.
+- Medir Wi-Fi y datos móviles a la vez subía la variación del Wi-Fi; y las primeras respuestas del radio
+  celular en reposo llegan tarde. Se miden uno tras otro y se descartan 4 rondas celulares.
+- AltStore sí crea App Groups con la cuenta gratuita, pero renombra el grupo a `<grupo>.<TEAMID>` y lo
+  deja en `ALTAppGroups` del Info.plist. El .ipa se firma ad hoc con `Entitlements/` para declararlo.
+- Jitter con destinos alternados (1.1.1.1/8.8.8.8/9.9.9.9): si un destino es más lento, la
+  diferencia entre destinos se cuenta como variación. En el hotspot del iPhone (6 dic.) daba 35 ms
+  en vez de ~14 ms. El iPhone lo calcula por destino (`LinkStats.compute(_:groups:)`); el PC aún no.
+
 **Actualizaciones (Velopack + GitHub Releases)**
 - La **API** de GitHub (`api.github.com`, la que usa `GithubSource`) limita a 60 consultas/h por IP
   sin token. Las **descargas directas** (`github.com/…/releases/latest/download/archivo`) no tienen
@@ -364,6 +398,15 @@ verificar cambios en Presentation). En la nube (Linux sin NuGet) solo compilan C
 - Investigado (4 oct.): el portátil de Juan dejó de entrar en reposo desde el reinicio del 30 sep.
   La app no lo impide (ver "Red y Windows"). Su plan Balanced tiene suspensión e hibernación en
   "Nunca" con cargador. Falta que Juan ejecute `powercfg /requests` como administrador.
+- **iPhone (6 dic. 2026, en construcción en `dev`)**: decisión de Juan: solo para él, gratis con
+  AltStore (sin Apple Developer), revisión al momento + widget con botón (sin atajo de Teams, sin
+  historial). 38 pruebas en verde. La 1.0.2 está instalada con AltStore en el iPhone de Juan y
+  abre bien (la 1.0.1 se cerraba al abrir: índice negativo en las rondas de calentamiento). Mide Wi-Fi
+  y LTE por separado, ve las dos líneas y el widget funciona. La 1.0.2 corrige la VPN falsa y el
+  «Inestable» falso de los datos móviles y comparte la revisión entre la app y el widget: falta
+  confirmarlo en el iPhone (lista "Pendiente de verificar" de docs/IPHONE.md). Al actualizar,
+  AltStore pregunta por las extensiones: siempre «Keep App Extensions» (es el widget; no gasta App IDs
+  nuevos porque ya están registrados). La app caduca a los 7 días si AltStore no la renueva.
 
 ## Pendientes
 
@@ -389,6 +432,13 @@ verificar cambios en Presentation). En la nube (Linux sin NuGet) solo compilan C
 - Mac: probar la instalación real con el .pkg de un release (Velopack), la actualización
   automática a una versión siguiente y la detección de llamadas con una reunión real de Teams.
 - Mac: plantilla de Power BI debe tolerar `connection_type`/`adapter` con nombres de Mac ("Wi-Fi (en0)").
+- PC y Mac: calcular el jitter de internet por destino, como el iPhone (ver "iPhone (Swift)" en
+  Aprendizajes). Puede estar causando "Inestable" falsos en redes donde un destino es más lento.
+  Requiere prueba del escenario y una versión nueva.
+- iPhone: recorrer la lista "Pendiente de verificar" de docs/IPHONE.md con la 1.0.2 (VPN, datos
+  móviles con y sin Wi-Fi, misma revisión en app y widget, operador solo IPv6).
+- iPhone: los reportes de cierre se leen con el iPhone conectado:
+  `xcrun devicectl device info files --device <UDID> --domain-type systemCrashLogs` y `… copy from`.
 - Advertencias de análisis de código sin atender (CA1806, CA1001, CA1725, WFO0003): no bloquean,
   pero conviene limpiarlas algún día.
 
